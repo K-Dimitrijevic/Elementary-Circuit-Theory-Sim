@@ -1,1 +1,2 @@
-# Elementary-Circuit-Theory-Sim
+# Elementary Circuit Theory Simulation
+

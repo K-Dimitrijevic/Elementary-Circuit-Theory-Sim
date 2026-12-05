@@ -1,0 +1,416 @@
+Quick ref for Linear Algebra applications
+
+
+===============================================================================
+File:    solver/tableau.py
+Code:    line 82-103
+-------------------------------------------------------------------------------
+The incidence matrix function creates a homogeneous system where each row is
+Kirchhoff's current law at a node. Every column has one +1 and one −1, so the
+rows add up to zero and are linearly dependent. We drop the ground row which
+removes the dependence, and the rank is n − 1 for a connected circuit. This
+also applies graph theory which we needed to look up while writing this.
+
+# def incidence_matrix(branches, node_of, nodes, references):
+#
+#     #Which matrix row of each of those nodes get
+#     rows = [node for node in nodes if node not in references]
+#     row_of = {node: row for row, node in enumerate(rows)}
+#
+#     #start from all zeros, line creates matrix of all zero's via numpy
+#     A = np.zeros((len(rows), len(branches)))
+#
+#     #fill col per branch
+#     for col, branch in enumerate(branches):
+#         node_a = node_of[branch.a]
+#         node_b = node_of[branch.b]
+#
+#         #+1 to matrix entry
+#         if node_a in row_of:
+#             A[row_of[node_a], col] += 1
+#
+#         if node_b in row_of:
+#             A[row_of[node_b], col] -= 1
+#
+#     return A
+
+===============================================================================
+File:    solver/tableau.py
+Code:    line 107-131, 140-164
+-------------------------------------------------------------------------------
+This builds a homogeneous system B x V = 0, which is one row per independent
+loop of Kirchhoff's voltage law. In order to find the loops we made a spanning
+tree with the union-find function and trace each loop with Breadth-First
+Search. The linear algebra in this code is that each loop has a branch of its
+own, so the rows are linearly independent and the number of loops is the
+dimension of the null space of A.
+
+# def tree_path(tree, start, goal):
+#     came_from = {start: None}   # node -> (previous node, column, sign)
+#     queue = deque([start])
+#
+#     while queue:
+#         node = queue.popleft()
+#
+#         if node == goal:
+#             break
+#
+#         for other, col, sign in tree.get(node, []):
+#             if other not in came_from:
+#                 came_from[other] = (node, col, sign)
+#                 queue.append(other)
+#
+#     # walk back from goal to start, collecting each step
+#     steps = []
+#     node = goal
+#
+#     while came_from[node] is not None:
+#         prev, col, sign = came_from[node]
+#         steps.append((col, sign))
+#         node = prev
+#
+#     return steps
+# ... (line 140-164)
+# def loop_matrix(branches, node_of):
+#     uf = UnionFind()
+#     tree = {}
+#     rows = []
+#
+#     for col, branch in enumerate(branches):
+#         node_a = node_of[branch.a]
+#         node_b = node_of[branch.b]
+#
+#         if uf.union(node_a, node_b):
+#             tree.setdefault(node_a, []).append((node_b, col, +1))
+#             tree.setdefault(node_b, []).append((node_a, col, -1))
+#         else:
+#             row = [0.0] * len(branches)
+#             row[col] = 1.0
+#
+#             for column, sign in tree_path(tree, node_b, node_a):
+#                 row[column] = sign
+#
+#             rows.append(row)
+#
+#     if not rows:
+#         return np.zeros((0, len(branches)))
+#
+#     return np.array(rows)
+
+===============================================================================
+File:    solver/tableau.py
+Code:    line 172-202
+-------------------------------------------------------------------------------
+These are two diagonal matrices and a vector that hold an equation per branch,
+M x V + N x I = S. M and N are diagonal because each equation uses only its own
+branch. The equations themselves come from circuit theory V - R x I = 0 for a
+resistor, V - r x I = -E for batteries, I = I_s for current source, and V = 0
+for an inductor.
+
+# # Constitutive rows: M*V + N*I = S, one per branch
+# def branch_equations(branches):
+#     b = len(branches)
+#
+#     M = np.zeros((b, b))
+#     N = np.zeros((b, b))
+#     S = np.zeros(b)
+#
+#     for k, branch in enumerate(branches):
+#
+#         if isinstance(branch, (Resistor, Voltmeter, Ammeter)):
+#             # V - R*I = 0
+#             M[k, k] = 1.0
+#             N[k, k] = -branch.resistance
+#
+#         elif isinstance(branch, Battery):
+#             # V - r*I = -E
+#             M[k, k] = 1.0
+#             N[k, k] = -branch.internal_resistance
+#             S[k] = -branch.voltage
+#
+#         elif isinstance(branch, CurrentSource):
+#             # I = source current
+#             N[k, k] = 1.0
+#             S[k] = branch.current
+#
+#         elif isinstance(branch, Inductor):
+#             # V = 0 at DC
+#             M[k, k] = 1.0
+#
+#     return M, N, S
+
+===============================================================================
+File:    solver/tableau.py
+Code:    line 310-311, 318
+-------------------------------------------------------------------------------
+The Rank of A is n − 1, so via rank nullity the null space of A has dimension
+b − (n − 1). The independent KCL and KVL equations add up to b and with the b
+component equations we get 2b equations for 2b unknowns. The assert in this
+code checks that count and square system is not automatically solvable, we
+later check that in other parts of the code.
+
+#     n1 = A.shape[0]     # number of KCL equations (nodes - 1 per piece)
+#     l = B.shape[0]      # number of KVL equations (independent loops)
+# ... (line 318)
+#     assert n1 + l == b
+
+===============================================================================
+File:    solver/tableau.py
+Code:    line 323-329, 331
+-------------------------------------------------------------------------------
+The three sets of equations are stacked into one block matrix equation
+T x x = rhs with x = [V; I] and rhs = [0; 0; S]. Basically this is just the
+matrix equation Ax = b written in blocks.
+
+#     # Unknowns are [V1..Vb, I1..Ib]
+#     big = np.block([
+#         [np.zeros((n1, b)), A],              # KCL
+#         [B, np.zeros((l, b))],               # KVL
+#         [M, N],                              # constitutive rows
+#     ])
+#     rhs = np.concatenate([np.zeros(n1 + l), S])
+# ... (line 331)
+#     x = solve_tableau(big, rhs)
+
+===============================================================================
+File:    solver/tableau.py
+Code:    line 214-230
+-------------------------------------------------------------------------------
+This line of code is essentially just a quick Gaussian elimination, and the
+nonsingular matrix gives one solution. If it is nearly singular we reject it.
+To go more in depth the library does it with LU factorization, which saves us a
+lot of extra work programming-wise.
+
+#     try:
+#         x = np.linalg.solve(tableau, rhs)
+#     except np.linalg.LinAlgError:
+#         raise CircuitError(NO_UNIQUE_SOLUTION) from None
+#
+#     if (
+#         not np.all(np.isfinite(x))
+#         or np.linalg.cond(tableau) > MAX_CONDITION
+#     ):
+#         raise CircuitError(NO_UNIQUE_SOLUTION)
+#
+#     return x
+
+===============================================================================
+File:    solver/tableau.py
+Code:    line 237-263
+-------------------------------------------------------------------------------
+Branch voltages are linked to node voltages by A^T x e = V using transposition.
+The code starts at the ground node and fills in each new node from one already
+known. This is essentially applying back-substitution in Gauss's method.
+
+# def node_voltages(branches, node_of, references, v, n_nodes):
+#     adjacency = {}
+#
+#     for k, branch in enumerate(branches):
+#         node_a = node_of[branch.a]
+#         node_b = node_of[branch.b]
+#
+#         # V(b) = V(a) - v
+#         adjacency.setdefault(node_a, []).append((node_b, -v[k]))
+#         adjacency.setdefault(node_b, []).append((node_a, +v[k]))
+#
+#     voltages = np.zeros(n_nodes)
+#
+#     for reference in references:
+#         seen = {reference}
+#         queue = deque([reference])
+#
+#         while queue:
+#             node = queue.popleft()
+#
+#             for other, step in adjacency.get(node, []):
+#                 if other not in seen:
+#                     seen.add(other)
+#                     voltages[other] = voltages[node] + step
+#                     queue.append(other)
+#
+#     return voltages
+
+===============================================================================
+File:    solver/mna.py
+Code:    line 358-367
+-------------------------------------------------------------------------------
+Each resistor adds its individual conductance into variable G as a 2x2 matrix
+or a single diagonal entry if one end is ground. Two parallel resistors add
+into the same entries, so they act like one resistor of conductance g1 + g2.
+Altogether G = A x diag(1/R) x A^T, which uses matrix product rules and a
+diagonal inverse and is symmetric.
+
+# def stamp_conductance(coeff, p, q, g):
+#     if p is not None:
+#         coeff[p, p] += g
+#
+#     if q is not None:
+#         coeff[q, q] += g
+#
+#     if p is not None and q is not None:
+#         coeff[p, q] -= g
+#         coeff[q, p] -= g
+
+===============================================================================
+File:    solver/mna.py
+Code:    line 387-405
+-------------------------------------------------------------------------------
+Each ideal battery or inductor adds one row and one column, giving
+[G C; C^T 0] x [e; j] = [i; E]. It's a block matrix where C records which nodes
+each voltage source touches and j holds those source currents and we use
+modified nodal analysis as a method. We also had to look up other concepts like
+"saddle-point" for this block shape.
+
+# def stamp_voltage_source(
+#     coeff,
+#     known,
+#     positive,
+#     negative,
+#     col,
+#     voltage,
+# ):
+#     if positive is not None:
+#
+#         coeff[positive, col] += 1
+#         coeff[col, positive] += 1
+#
+#     if negative is not None:
+#
+#         coeff[negative, col] -= 1
+#         coeff[col, negative] -= 1
+#
+#     known[col] = voltage
+
+===============================================================================
+File:    solver/mna.py
+Code:    line 374-379, 185-207
+-------------------------------------------------------------------------------
+Current sources go straight into the right-hand side vector. A battery with
+internal resistance is replaced by its Norton equivalent, so E/r goes into the
+right side and 1/r into G. Norton equivalents are some circuit theory concepts
+we needed to research.
+
+# def stamp_current_source(known, src, dst, current):
+#     if dst is not None:
+#         known[dst] += current
+#
+#     if src is not None:
+#         known[src] -= current
+# ... (line 185-207)
+#     # Batteries with internal resistance (Norton equivalent).
+#     for b in norton:
+#
+#         g = 1.0 / b.internal_resistance
+#
+#         minus_row = get_row(
+#             b.minus, node_of, row_of_node
+#         )
+#
+#         plus_row = get_row(
+#             b.plus, node_of, row_of_node
+#         )
+#
+#         stamp_conductance(
+#             coeff, minus_row, plus_row, g
+#         )
+#
+#         stamp_current_source(
+#             known,
+#             minus_row,
+#             plus_row,
+#             b.voltage * g,
+#         )
+
+===============================================================================
+File:    solver/mna.py
+Code:    line 285-286
+-------------------------------------------------------------------------------
+If part of the circuit has no path to ground, its rows in G add up to zero, so
+they are linearly dependent and G is singular. (A node connected to nothing
+gives an actual zero row.) Adding 10⁻¹² S from every node to ground makes G
+invertible, at the cost of a tiny error of about R × 10⁻¹².
+
+#     for i in range(n):
+#         coeff[i, i] += gmin
+
+===============================================================================
+File:    solver/mna.py
+Code:    line 570-596
+-------------------------------------------------------------------------------
+This is essentially applying Gaussian elimination and a condition number check
+to the MNA matrix.
+
+#     try:
+#         unknown = np.linalg.solve(coeff, known)
+#
+#     except np.linalg.LinAlgError:
+#
+#         raise CircuitError(
+#             "The circuit equations have no unique solution "
+#             "(singular matrix)."
+#         )
+#
+#     condition = np.linalg.cond(coeff)
+#
+#     if (
+#         not np.all(np.isfinite(unknown))
+#         or condition > MAX_CONDITION
+#     ):
+#
+#         raise CircuitError(
+#             "The circuit equations are numerically ill-conditioned "
+#             "(condition number "
+#             + format(condition, ".1e")
+#             + "); check for extreme component values."
+#         )
+#
+#     return unknown
+
+===============================================================================
+File:    solver/mna.py
+Code:    line 413-450
+-------------------------------------------------------------------------------
+If a circuit has a loop made of only ideal voltage constraints (ideal
+batteries, inductors at 0 V, etc.), the constraint columns are in turn linearly
+dependent. A consistent system (right side in the column space) then has
+infinitely many solutions, and an inconsistent one has none. Finding these
+loops uses the union-find function and breadth-first search.
+
+# def check_ideal_batteries(ideal, node_of):
+#     uf = UnionFind()
+#     adjacency = {}
+#
+#     for b in ideal:
+#
+#         p = node_of[b.plus]
+#         q = node_of[b.minus]
+#
+#         if p == q:
+#
+#             raise CircuitError(
+#                 b.label
+#                 + " is short-circuited: a wire connects its terminals with no "
+#                 "resistance in between, so the current would be infinite. "
+#                 "Add a resistor or give the battery an internal resistance."
+#             )
+#
+#         if not uf.union(p, q):
+#
+#             labels = []
+#
+#             for other in find_path(adjacency, p, q):
+#                 labels.append(other.label)
+#
+#             labels.append(b.label)
+#
+#             raise CircuitError(
+#                 "Ideal batteries "
+#                 + ", ".join(labels)
+#                 + " form a loop with no resistance in it. "
+#                 "Kirchhoff's voltage law around that loop either "
+#                 "contradicts itself or leaves the current undetermined. "
+#                 "Give one of them an internal resistance."
+#             )
+#
+#         adjacency.setdefault(p, []).append((q, b))
+#         adjacency.setdefault(q, []).append((p, b))
