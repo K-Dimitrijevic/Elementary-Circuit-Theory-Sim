@@ -143,7 +143,7 @@ for an inductor.
 File:    solver/tableau.py
 Code:    line 310-311, 318
 -------------------------------------------------------------------------------
-The Rank of A is n − 1, so via rank nullity the null space of A has dimension
+The Rank of A is n − 1, so via rank nullity the  null space of A has dimension
 b − (n − 1). The independent KCL and KVL equations add up to b and with the b
 component equations we get 2b equations for 2b unknowns. The assert in this
 code checks that count and square system is not automatically solvable, we
@@ -159,7 +159,7 @@ File:    solver/tableau.py
 Code:    line 323-329, 331
 -------------------------------------------------------------------------------
 The three sets of equations are stacked into one block matrix equation
-T x x = rhs with x = [V; I] and rhs = [0; 0; S]. Basically this is just the
+T x x = rhs with x = [V; I] and rhs = [0; 0; S]. Basically  this is just the
 matrix equation Ax = b written in blocks.
 
 #     # Unknowns are [V1..Vb, I1..Ib]
@@ -177,7 +177,7 @@ File:    solver/tableau.py
 Code:    line 214-230
 -------------------------------------------------------------------------------
 This line of code is essentially just a quick Gaussian elimination, and the
-nonsingular matrix gives one solution. If it is nearly singular we reject it.
+nonsingular matrix gives one solution. If it is nearly  singular we reject it.
 To go more in depth the library does it with LU factorization, which saves us a
 lot of extra work programming-wise.
 
@@ -200,7 +200,7 @@ Code:    line 237-263
 -------------------------------------------------------------------------------
 Branch voltages are linked to node voltages by A^T x e = V using transposition.
 The code starts at the ground node and fills in each new node from one already
-known. This is essentially applying back-substitution in Gauss's method.
+known. This is essentially applying back-substitution  in Gauss's method.
 
 # def node_voltages(branches, node_of, references, v, n_nodes):
 #     adjacency = {}
@@ -238,7 +238,7 @@ Each resistor adds its individual conductance into variable G as a 2x2 matrix
 or a single diagonal entry if one end is ground. Two parallel resistors add
 into the same entries, so they act like one resistor of conductance g1 + g2.
 Altogether G = A x diag(1/R) x A^T, which uses matrix product rules and a
-diagonal inverse and is symmetric.
+diagonal inverse and is symmetric
 
 # def stamp_conductance(coeff, p, q, g):
 #     if p is not None:
@@ -259,7 +259,7 @@ Each ideal battery or inductor adds one row and one column, giving
 [G C; C^T 0] x [e; j] = [i; E]. It's a block matrix where C records which nodes
 each voltage source touches and j holds those source currents and we use
 modified nodal analysis as a method. We also had to look up other concepts like
-"saddle-point" for this block shape.
+"saddle-point" for this block shape
 
 # def stamp_voltage_source(
 #     coeff,
@@ -288,7 +288,7 @@ Code:    line 374-379, 185-207
 Current sources go straight into the right-hand side vector. A battery with
 internal resistance is replaced by its Norton equivalent, so E/r goes into the
 right side and 1/r into G. Norton equivalents are some circuit theory concepts
-we needed to research.
+we needed to research
 
 # def stamp_current_source(known, src, dst, current):
 #     if dst is not None:

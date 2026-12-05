@@ -1,4 +1,4 @@
-# Canvas for placing, wiring and solving components.
+# Canvas for placing, wiring solving components.
 
 import math
 
