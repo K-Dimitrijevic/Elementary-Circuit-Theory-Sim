@@ -21,7 +21,7 @@ also applies graph theory which we needed to look up while writing this.
 #     A = np.zeros((len(rows), len(branches)))
 #
 #     #fill col per branch
-#     for col, branch in enumerate(branches):
+#     for col, branch in enumerate(branches) :
 #         node_a = node_of[branch.a]
 #         node_b = node_of[branch.b]
 #
