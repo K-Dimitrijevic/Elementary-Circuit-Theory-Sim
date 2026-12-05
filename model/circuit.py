@@ -109,7 +109,7 @@ class Circuit:
             )
         ]
 
-    # Map every terminal to a node number.
+    # Map terminal to a node number.
     def node_map(self):
         terminals = []
 
